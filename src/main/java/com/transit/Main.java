@@ -1,5 +1,5 @@
 package com.transit;
-
+import com.transit.model.GraphPortrait;
 import com.transit.engine.Simulation;
 import com.transit.map.MapStore;
 import com.transit.model.CityMap;
@@ -40,6 +40,10 @@ public class Main {
         System.out.printf("[Carte] %d nœuds, %d arêtes, %d lignes de bus (%d demandées), chargée en %d ms%n",
                 map.nodeCount(), map.edges().size(), map.busLines().size(), settings.city().busLines(),
                 (System.nanoTime() - start) / 1_000_000);
+
+        GraphPortrait portrait = map.portrait();
+        System.out.printf("[Graphe] degré moyen %.2f, intersection la plus connectée : %d (%d voisins), %d culs-de-sac%n",
+                portrait.averageDegree(), portrait.mostConnectedId(), portrait.mostConnectedDegree(), portrait.deadEnds());
 
         // TODO Q9 (★★) : statistiques des lignes calculées en SQL sur transit.db (SELECT, JOIN, GROUP BY) — voir docs/QUESTIONS.md
         Simulation simulation = new Simulation(map, settings);

@@ -91,7 +91,36 @@ public final class CityMap {
         return Map.copyOf(index);
     }
 
-    // TODO Q5 (★) : degré moyen, intersection la plus connectée, culs-de-sac (listes d'adjacence) — voir docs/QUESTIONS.md
+    /** Le degré d'un cul-de-sac : une seule route y mène. */
+    private static final int DEAD_END_DEGREE = 1;
+
+    // FAIT Q5 (★) : degré moyen, intersection la plus connectée, culs-de-sac (listes d'adjacence) — voir docs/QUESTIONS.md
+    /**
+     * Décrit la forme du réseau en un seul parcours des intersections.
+     * Chaque degré se lit directement dans la longueur du tableau de voisins.
+     * En cas d'égalité, l'intersection la plus connectée est celle qui a le plus petit numéro.
+     */
+    public GraphPortrait portrait() {
+        List<Integer> intersections = intersectionIds();
+        long degreeSum = 0;
+        int mostConnectedId = -1;
+        int mostConnectedDegree = 0;
+        int deadEnds = 0;
+        for (int id : intersections) {
+            int degree = neighbors[id].length;
+            degreeSum += degree;
+            if (degree > mostConnectedDegree) {
+                mostConnectedDegree = degree;
+                mostConnectedId = id;
+            }
+            if (degree == DEAD_END_DEGREE) {
+                deadEnds++;
+            }
+        }
+        double averageDegree = intersections.isEmpty() ? 0 : (double) degreeSum / intersections.size();
+        return new GraphPortrait(averageDegree, mostConnectedId, mostConnectedDegree, deadEnds);
+    }
+
     public int width() {
         return width;
     }
