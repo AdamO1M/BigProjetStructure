@@ -198,16 +198,13 @@ public final class Uber implements Agent {
 		return movement.currentNode();
 	}
 
-	// Le nœud vers lequel il roule : c'est de là que le dispatcher mesure la distance à un client.
+	// le nœud vers lequel il roule
+	// le dispatcher mesure la distance à un client ici
 	public int targetNode() {
 		return movement.targetNode();
 	}
 
-	/**
-	 * Client attribué par le dispatcher central : le réserve et part vers son arrêt.
-	 *
-	 * @return false si le client a déjà été réservé entre-temps
-	 */
+	// le dispatcher réserve un client et part vers son arrêt.
 	public boolean assign(Customer customer) {
 		if (!customer.tryClaim()) {
 			return false;
