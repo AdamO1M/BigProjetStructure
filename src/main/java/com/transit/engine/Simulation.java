@@ -12,7 +12,6 @@ import com.transit.settings.Settings;
 import com.transit.trip.Fares;
 import com.transit.trip.Ride;
 import com.transit.trip.TripPlanner;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -37,165 +36,231 @@ import java.util.concurrent.locks.LockSupport;
  */
 public final class Simulation implements Runnable {
 
-    /** Si le moteur prend plus de retard que ça, il arrête d'essayer de rattraper. */
-    private static final long MAX_LAG_NANOS = 250_000_000L;
+	/** Si le moteur prend plus de retard que ça, il arrête d'essayer de rattraper. */
+	private static final long MAX_LAG_NANOS = 250_000_000L;
 
-    private final List<Bus> buses = new ArrayList<>();
-    private final List<Uber> ubers = new ArrayList<>();
-    private final List<Customer> customers = new ArrayList<>();
-    private final BusStops busStops = new BusStops();
-    private final Metrics metrics = new Metrics();
-    private final UberRequests uberRequests = new UberRequests();
-    private final CustomerSpawner spawner;
+	private final List<Bus> buses = new ArrayList<>();
+	private final List<Uber> ubers = new ArrayList<>();
+	private final List<Customer> customers = new ArrayList<>();
+	private final BusStops busStops = new BusStops();
+	private final Metrics metrics = new Metrics();
+	private final UberRequests uberRequests = new UberRequests();
+	private final Dispatcher dispatcher;
+	private final CustomerSpawner spawner;
 
-    private final int ticksPerSecond;
-    private final Fares fares;
-    private long tick;
-    private int nextCustomerId;
-    private volatile int speed = 1;
-    private volatile boolean paused;
-    private volatile Snapshot snapshot;
+	private final int ticksPerSecond;
+	private final Fares fares;
+	private long tick;
+	private int nextCustomerId;
+	private volatile int speed = 1;
+	private volatile boolean paused;
+	private volatile Snapshot snapshot;
+	private volatile Uber.Dispatch uberDispatch = Uber.Dispatch.NEAREST;
 
-    public Simulation(CityMap map, Settings settings) {
-        Random random = new Random(settings.seed());
-        this.ticksPerSecond = settings.ticksPerSecond();
-        this.fares = Fares.of(settings.fares());
-        addBuses(map, settings.fleet());
-        List<Integer> intersections = map.intersectionIds();
-        for (int i = 1; i <= settings.fleet().ubers(); i++) {
-            int start = intersections.get(random.nextInt(intersections.size()));
-            ubers.add(new Uber("UBER-" + i, map, start, random, uberRequests));
-        }
-        TripPlanner planner = new TripPlanner(map, settings.customers().transferMinutes());
-        spawner = new CustomerSpawner(map, planner, random, settings.customers());
-        publishSnapshot();
-    }
+	public Simulation(CityMap map, Settings settings) {
+		Random random = new Random(settings.seed());
+		this.ticksPerSecond = settings.ticksPerSecond();
+		this.fares = Fares.of(settings.fares());
+		this.dispatcher = new Dispatcher(map);
+		addBuses(map, settings.fleet());
+		this.uberDispatch = uberDispatch(settings.fleet());
+		List<Integer> intersections = map.intersectionIds();
+		for (int i = 1; i <= settings.fleet().ubers(); i++) {
+			int start = intersections.get(random.nextInt(intersections.size()));
+			ubers.add(
+				new Uber(
+					"UBER-" + i,
+					map,
+					start,
+					random,
+					uberRequests,
+					uberDispatch
+				)
+			);
+		}
+		TripPlanner planner = new TripPlanner(
+			map,
+			settings.customers().transferMinutes()
+		);
+		spawner = new CustomerSpawner(
+			map,
+			planner,
+			random,
+			settings.customers()
+		);
+		publishSnapshot();
+	}
 
-    /** Les bus d'une ligne s'appellent 14A, 14B... et sont répartis également sur l'aller-retour. */
-    private void addBuses(CityMap map, Settings.Fleet fleet) {
-        for (BusLine line : map.busLines()) {
-            for (int i = 0; i < fleet.busesPerLine(); i++) {
-                String id = line.number() + String.valueOf((char) ('A' + i));
-                buses.add(new Bus(id, line, map, fleet.busCapacity(), (double) i / fleet.busesPerLine()));
-            }
-        }
-    }
+	/** Stratégie de dispatch lue dans le scénario ({@code fleet.uberDispatch}, déjà validée par Settings). */
+	private static Uber.Dispatch uberDispatch(Settings.Fleet fleet) {
+		return "fifo".equals(fleet.uberDispatch())
+			? Uber.Dispatch.FIFO
+			: Uber.Dispatch.NEAREST;
+	}
 
-    /** Démarre le moteur sur son propre thread (démon). */
-    public Thread start() {
-        Thread thread = new Thread(this, "simulation-engine");
-        thread.setDaemon(true);
-        thread.start();
-        return thread;
-    }
+	/** Les bus d'une ligne s'appellent 14A, 14B... et sont répartis également sur l'aller-retour. */
+	private void addBuses(CityMap map, Settings.Fleet fleet) {
+		for (BusLine line : map.busLines()) {
+			for (int i = 0; i < fleet.busesPerLine(); i++) {
+				String id = line.number() + String.valueOf((char) ('A' + i));
+				buses.add(
+					new Bus(
+						id,
+						line,
+						map,
+						fleet.busCapacity(),
+						(double) i / fleet.busesPerLine()
+					)
+				);
+			}
+		}
+	}
 
-    @Override
-    public void run() {
-        long nextTick = System.nanoTime();
-        while (!Thread.currentThread().isInterrupted()) {
-            if (!paused) {
-                tick();
-            }
-            nextTick += tickPeriodNanos();
-            long wait = nextTick - System.nanoTime();
-            if (wait > 0) {
-                LockSupport.parkNanos(wait);
-            } else if (-wait > MAX_LAG_NANOS) {
-                nextTick = System.nanoTime(); // trop de retard : on abandonne l'arriéré plutôt que de s'emballer
-            }
-        }
-    }
+	/** Démarre le moteur sur son propre thread (démon). */
+	public Thread start() {
+		Thread thread = new Thread(this, "simulation-engine");
+		thread.setDaemon(true);
+		thread.start();
+		return thread;
+	}
 
-    /** Fait avancer le monde d'un tick. Thread du moteur seulement (ou tests). */
-    public void tick() {
-        tick++;
+	@Override
+	public void run() {
+		long nextTick = System.nanoTime();
+		while (!Thread.currentThread().isInterrupted()) {
+			if (!paused) {
+				tick();
+			}
+			nextTick += tickPeriodNanos();
+			long wait = nextTick - System.nanoTime();
+			if (wait > 0) {
+				LockSupport.parkNanos(wait);
+			} else if (-wait > MAX_LAG_NANOS) {
+				nextTick = System.nanoTime(); // trop de retard : on abandonne l'arriéré plutôt que de s'emballer
+			}
+		}
+	}
 
-        // 1. Bus (un par un)
-        for (Bus bus : buses) {
-            bus.update(tick);
-        }
-        busStops.refresh(buses);
+	/** Fait avancer le monde d'un tick. Thread du moteur seulement (ou tests). */
+	public void tick() {
+		tick++;
 
-        // 2. Uber (en parallèle) : les Uber libres se disputent les demandes ouvertes
-        // TODO Q12 (★★★) : un dispatcher central qui apparie Uber et clients (PriorityQueue de paires) — voir docs/QUESTIONS.md
-        uberRequests.refresh(customers);
-        ubers.parallelStream().forEach(u -> u.update(tick));
+		// 1. Bus (un par un)
+		for (Bus bus : buses) {
+			bus.update(tick);
+		}
+		busStops.refresh(buses);
 
-        // 3. Clients (en parallèle), en deux temps : tout le monde descend, puis tout le monde monte.
-        //    parallelStream() ne rend la main qu'une fois tous les clients traités.
-        // TODO Q13 (★★★) : remplacer parallelStream par un ExecutorService (invokeAll) — voir docs/QUESTIONS.md
-        customers.parallelStream().forEach(c -> c.getOffIfArrived(tick));
-        customers.parallelStream().forEach(c -> c.boardIfPossible(tick));
+		// 2. Uber : le dispatcher central assigne les Uber libres aux clients (thread du moteur),
+		//    puis les Uber roulent en parallèle vers leur client attribué
+		// FAIT Q12 (★★★)
+		uberRequests.refresh(customers);
+		dispatcher.dispatch(ubers, uberRequests.open(), uberDispatch);
+		ubers.parallelStream().forEach(u -> u.update(tick));
 
-        // 4. Bilan (un par un)
-        // TODO Q8 (★★) : retirer les clients qui abandonnent, avec une PriorityQueue triée par échéance — voir docs/QUESTIONS.md
-        // TODO Q11 (★★★) : vider le journal des événements (ConcurrentLinkedQueue) et garder les 10 derniers — voir docs/QUESTIONS.md
-        customers.removeIf(c -> c.state() == Customer.State.ARRIVED);
-        for (List<Ride> trip : spawner.nextTrips()) {
-            customers.add(new Customer(nextCustomerId++, trip, tick, busStops, metrics, fares));
-            metrics.recordSpawn();
-        }
-        publishSnapshot();
-    }
+		// 3. Clients (en parallèle), en deux temps : tout le monde descend, puis tout le monde monte.
+		//    parallelStream() ne rend la main qu'une fois tous les clients traités.
+		// TODO Q13 (★★★) : remplacer parallelStream par un ExecutorService (invokeAll) — voir docs/QUESTIONS.md
+		customers.parallelStream().forEach(c -> c.getOffIfArrived(tick));
+		customers.parallelStream().forEach(c -> c.boardIfPossible(tick));
 
-    private void publishSnapshot() {
-        snapshot = Snapshot.capture(tick, buses, ubers, customers, metrics, tickPeriodNanos());
-    }
+		// 4. Bilan (un par un)
+		// TODO Q8 (★★) : retirer les clients qui abandonnent, avec une PriorityQueue triée par échéance — voir docs/QUESTIONS.md
+		// TODO Q11 (★★★) : vider le journal des événements (ConcurrentLinkedQueue) et garder les 10 derniers — voir docs/QUESTIONS.md
+		customers.removeIf(c -> c.state() == Customer.State.ARRIVED);
+		for (List<Ride> trip : spawner.nextTrips()) {
+			customers.add(
+				new Customer(
+					nextCustomerId++,
+					trip,
+					tick,
+					busStops,
+					metrics,
+					fares
+				)
+			);
+			metrics.recordSpawn();
+		}
+		publishSnapshot();
+	}
 
-    private long tickPeriodNanos() {
-        return 1_000_000_000L / ((long) ticksPerSecond * speed);
-    }
+	private void publishSnapshot() {
+		snapshot = Snapshot.capture(
+			tick,
+			buses,
+			ubers,
+			customers,
+			metrics,
+			tickPeriodNanos()
+		);
+	}
 
-    public Snapshot snapshot() {
-        return snapshot;
-    }
+	private long tickPeriodNanos() {
+		return 1_000_000_000L / ((long) ticksPerSecond * speed);
+	}
 
-    public Fares fares() {
-        return fares;
-    }
+	public Snapshot snapshot() {
+		return snapshot;
+	}
 
-    /** Ticks par seconde en ×1. */
-    public int ticksPerSecond() {
-        return ticksPerSecond;
-    }
+	public Fares fares() {
+		return fares;
+	}
 
-    public int speed() {
-        return speed;
-    }
+	/** Ticks par seconde en ×1. */
+	public int ticksPerSecond() {
+		return ticksPerSecond;
+	}
 
-    /** Facteur d'avance rapide : multiplie les ticks par seconde ; le comportement simulé ne change pas. */
-    public void setSpeed(int speed) {
-        if (speed < 1) {
-            throw new IllegalArgumentException("speed must be >= 1");
-        }
-        this.speed = speed;
-    }
+	public int speed() {
+		return speed;
+	}
 
-    public boolean isPaused() {
-        return paused;
-    }
+	/** Facteur d'avance rapide : multiplie les ticks par seconde ; le comportement simulé ne change pas. */
+	public void setSpeed(int speed) {
+		if (speed < 1) {
+			throw new IllegalArgumentException("speed must be >= 1");
+		}
+		this.speed = speed;
+	}
 
-    public void setPaused(boolean paused) {
-        this.paused = paused;
-    }
+	public boolean isPaused() {
+		return paused;
+	}
 
-    public CustomerSpawner spawner() {
-        return spawner;
-    }
+	public void setPaused(boolean paused) {
+		this.paused = paused;
+	}
 
-    public Metrics metrics() {
-        return metrics;
-    }
+	public Uber.Dispatch uberDispatch() {
+		return uberDispatch;
+	}
 
-    public List<Customer> customers() {
-        return List.copyOf(customers);
-    }
+	// Comparable à chaud : change la stratégie de tous les Uber sans relancer la simulation.
+	public void setUberDispatch(Uber.Dispatch dispatch) {
+		this.uberDispatch = dispatch;
+		for (Uber uber : ubers) {
+			uber.setDispatch(dispatch);
+		}
+	}
 
-    public List<Bus> buses() {
-        return List.copyOf(buses);
-    }
+	public CustomerSpawner spawner() {
+		return spawner;
+	}
 
-    public List<Uber> ubers() {
-        return List.copyOf(ubers);
-    }
+	public Metrics metrics() {
+		return metrics;
+	}
+
+	public List<Customer> customers() {
+		return List.copyOf(customers);
+	}
+
+	public List<Bus> buses() {
+		return List.copyOf(buses);
+	}
+
+	public List<Uber> ubers() {
+		return List.copyOf(ubers);
+	}
 }
