@@ -25,4 +25,13 @@ Une lecture coûte O(1) en moyenne, alors que Dijkstra coûte O((N + S) log N) :
 Les listes sont immuables (`List.copyOf`), car elles sont partagées entre tous les appels.
 Mesure sur 10 000 appels : 169 ms avant, 86 ms après, avec la même empreinte des résultats. Le gain est modéré parce que ces appels visent seulement 2 550 paires, dont chacune est calculée une première fois.
 
+Q14 (★★★) : Route des Uber par BFS
+Fait par : Adam
+Où : Roads.java
 
+`Roads.bfsRoute` parcourt le réseau en largeur avec une `ArrayDeque` et note le prédécesseur de chaque nœud dans un `int[] previous`, puis remonte de `to` jusqu'à `from` et inverse la liste. `fastestRoute` l'appelle, donc les Uber l'utilisent.
+Le BFS visite les nœuds par couches : le premier chemin trouvé vers un nœud est celui qui a le moins de tronçons. Ça donne un plus court chemin seulement si tous les tronçons coûtent pareil.
+Exemple où il se tromperait : A–B coûte 10, A–C coûte 1 et C–B coûte 1. Le BFS renvoie A → B (1 tronçon, coût 10), alors que A → C → B ne coûte que 2.
+Complexité : le BFS est en O(N + S) (chaque nœud est mis dans la file une fois, chaque tronçon regardé une fois), alors que Dijkstra est en O((N + S) log N) à cause de la file de priorité.
+Mesure sur 1 000 routes au hasard (3e passe) : Dijkstra 83 ms, BFS 10 ms, soit environ 8 fois plus rapide.
+Sur 100 trajets au hasard, les deux donnent le même nombre de nœuds ; un test (`RoadsTest`) le vérifie. Un nœud est marqué dès qu'il entre dans la file : sinon il pourrait y être mis plusieurs fois.
