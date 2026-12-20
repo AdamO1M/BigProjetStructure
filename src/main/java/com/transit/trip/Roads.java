@@ -69,6 +69,7 @@ public final class Roads {
         return route;
     }
 
+
     /** L'ancienne méthode, gardée pour comparer : même résultat en longueur, mais avec une file de priorité. */
     public static List<Integer> dijkstraRoute(CityMap map, int from, int to) {
         return ShortestPath.find(List.of(from), n -> n == to, n -> steps(map, n)).orElseThrow().nodes();
