@@ -34,12 +34,17 @@ Son architecture repose sur un cumul de valeur indépendantes plutôt que sur la
 Le code, et la réponse écrite : comparez l'attente moyenne et la plus longue attente (visible dans la file d'attente) des deux stratégies sur flotte-uber après 10 h simulées ; complexité de chaque stratégie pour un Uber libre.
 
 **Comparaison**:
+<br>
 Plus proche:
+<br>
 Attente moyenne: 51.6 minutes
+<br>
 Plus longue attente: 542 minutes
 
 FIFO:
+<br>
 Attente moyenne: 55.7 minutes
+<br>
 Plus longue attente: 446 minutes
 
 **Complexité temporelle**:
