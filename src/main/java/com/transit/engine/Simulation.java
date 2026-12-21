@@ -11,6 +11,7 @@ import com.transit.model.CityMap;
 import com.transit.settings.Settings;
 import com.transit.trip.Fares;
 import com.transit.trip.Ride;
+import com.transit.trip.ServiceArea;
 import com.transit.trip.TripPlanner;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,8 @@ public final class Simulation implements Runnable {
 	private final UberRequests uberRequests = new UberRequests();
 	private final Dispatcher dispatcher;
 	private final CustomerSpawner spawner;
+	private final WorkerPool workers;
+	private final ServiceArea serviceArea;
 
 	private final int ticksPerSecond;
 	private final Fares fares;
@@ -62,17 +65,22 @@ public final class Simulation implements Runnable {
 		this.ticksPerSecond = settings.ticksPerSecond();
 		this.fares = Fares.of(settings.fares());
 		this.dispatcher = new Dispatcher(map);
+		this.workers = new WorkerPool(settings.workerThreads());
+		this.serviceArea = ServiceArea.aroundBusiestStop(map); // Q10 : une seule fois, la ville ne change pas
 		addBuses(map, settings.fleet());
 		this.uberDispatch = uberDispatch(settings.fleet());
 		List<Integer> intersections = map.intersectionIds();
 		for (int i = 1; i <= settings.fleet().ubers(); i++) {
 			int start = intersections.get(random.nextInt(intersections.size()));
+			// Chaque Uber a son propre hasard : ils errent en parallèle, et un Random partagé avec le
+			// CustomerSpawner rendait les arrivées de clients différentes d'une exécution à l'autre.
+			Random uberRandom = new Random(random.nextLong());
 			ubers.add(
 				new Uber(
 					"UBER-" + i,
 					map,
 					start,
-					random,
+					uberRandom,
 					uberRequests,
 					uberDispatch
 				)
@@ -139,6 +147,7 @@ public final class Simulation implements Runnable {
 				nextTick = System.nanoTime(); // trop de retard : on abandonne l'arriéré plutôt que de s'emballer
 			}
 		}
+		workers.close(); // Q13 : le moteur s'arrête, ses threads aussi
 	}
 
 	/** Fait avancer le monde d'un tick. Thread du moteur seulement (ou tests). */
@@ -156,13 +165,13 @@ public final class Simulation implements Runnable {
 		// FAIT Q12 (★★★)
 		uberRequests.refresh(customers);
 		dispatcher.dispatch(ubers, uberRequests.open(), uberDispatch);
-		ubers.parallelStream().forEach(u -> u.update(tick));
+		workers.forEach(ubers, u -> u.update(tick));
 
 		// 3. Clients (en parallèle), en deux temps : tout le monde descend, puis tout le monde monte.
-		//    parallelStream() ne rend la main qu'une fois tous les clients traités.
-		// TODO Q13 (★★★) : remplacer parallelStream par un ExecutorService (invokeAll) — voir docs/QUESTIONS.md
-		customers.parallelStream().forEach(c -> c.getOffIfArrived(tick));
-		customers.parallelStream().forEach(c -> c.boardIfPossible(tick));
+		//    workers.forEach() ne rend la main qu'une fois tous les clients traités.
+		// FAIT Q13 (★★★) : remplacer parallelStream par un ExecutorService (invokeAll) — voir docs/QUESTIONS.md
+		workers.forEach(customers, c -> c.getOffIfArrived(tick));
+		workers.forEach(customers, c -> c.boardIfPossible(tick));
 
 		// 4. Bilan (un par un)
 		// TODO Q8 (★★) : retirer les clients qui abandonnent, avec une PriorityQueue triée par échéance — voir docs/QUESTIONS.md
@@ -191,6 +200,7 @@ public final class Simulation implements Runnable {
 			ubers,
 			customers,
 			metrics,
+			serviceArea,
 			tickPeriodNanos()
 		);
 	}

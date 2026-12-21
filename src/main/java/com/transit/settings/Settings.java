@@ -13,7 +13,8 @@ import java.util.Properties;
  * <p>Les valeurs par défaut sont à un seul endroit : {@code src/main/resources/simulation.properties},
  * qui documente aussi chaque clé et sa plage permise. Un fichier de scénario en remplace certaines.
  *
- * @param seed graine de tous les choix au hasard (ville, clients, errance des Uber)
+ * @param seed          graine de tous les choix au hasard (ville, clients, errance des Uber)
+ * @param workerThreads threads des phases parallèles du moteur (Q13)
  */
 public record Settings(
 	long seed,
@@ -21,7 +22,8 @@ public record Settings(
 	Fleet fleet,
 	Customers customers,
 	Fares fares,
-	int ticksPerSecond
+	int ticksPerSecond,
+	int workerThreads
 ) {
 	/** Changer l'une de ces valeurs régénère la carte. */
 	public record City(
@@ -134,7 +136,8 @@ public record Settings(
 				keys.decimal("fares.uberBase", 0, 50),
 				keys.decimal("fares.uberPerMinute", 0, 10)
 			),
-			(int) keys.integer("engine.ticksPerSecond", 1, 200)
+			(int) keys.integer("engine.ticksPerSecond", 1, 200),
+			(int) keys.integer("engine.workerThreads", 1, 64)
 		);
 	}
 }

@@ -2,10 +2,13 @@ package com.transit.ui;
 
 import com.transit.engine.Snapshot;
 import com.transit.engine.Snapshot.Stats;
+import com.transit.trip.ServiceArea;
 import java.awt.Component;
 import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -52,13 +55,52 @@ class StudentPanel extends JPanel {
 				stats.longestWaitMinutes()
 			)
 		);
-		// TODO Q2 : clients en attente, ligne par ligne
+		// FAIT Q2 : clients en attente, ligne par ligne
+		addWaitingByLine(lines, stats.waitingByLine());
 		// TODO Q3 : taux d'occupation moyen des bus et bus le plus chargé
 		// TODO Q8 : nombre de clients qui ont abandonné
 		// TODO Q9 : statistiques des lignes calculées en SQL (ou dans la console)
-		// TODO Q10 : nombre d'intersections dans la zone de K minutes autour de l'arrêt le plus desservi
+		// FAIT Q10 : nombre d'intersections dans la zone de K minutes autour de l'arrêt le plus desservi
+		addServiceArea(lines, stats.serviceArea());
 		// TODO Q11 : les 10 derniers événements, le plus récent en haut
 		show(lines.isEmpty() ? List.of(EMPTY) : lines);
+	}
+
+	/**
+	 * Q2 : une ligne d'affichage par ligne de bus, triée par numéro. Le {@code TreeMap} trie la petite
+	 * table (une entrée par ligne de bus) ici, sur l'EDT ; le comptage, lui, reste dans le moteur.
+	 * Une ligne de bus sans client en attente n'est pas affichée.
+	 */
+	private static void addWaitingByLine(
+		List<String> lines,
+		Map<Integer, Integer> waitingByLine
+	) {
+		if (waitingByLine.isEmpty()) {
+			lines.add("Q2: Aucun client n'attend un bus");
+			return;
+		}
+		new TreeMap<>(waitingByLine).forEach((line, count) ->
+			lines.add(
+				String.format(
+					"Q2: Ligne %d : %d client%s",
+					line,
+					count,
+					count > 1 ? "s" : ""
+				)
+			)
+		);
+	}
+
+	/** Q10 : la taille de la zone desservie, calculée une fois au démarrage par le moteur. */
+	private static void addServiceArea(List<String> lines, ServiceArea area) {
+		lines.add(
+			String.format(
+				"Q10: Zone de %d min autour de l'arrêt %d : %d intersections",
+				area.minutes(),
+				area.stop(),
+				area.size()
+			)
+		);
 	}
 
 	/** Du HTML de largeur fixe : Swing passe alors à la ligne au lieu de couper le texte. */

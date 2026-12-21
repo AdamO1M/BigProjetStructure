@@ -4,6 +4,7 @@ import com.transit.model.BusLine;
 import com.transit.model.CityMap;
 import com.transit.model.Edge;
 import com.transit.model.Node;
+import com.transit.trip.ServiceArea;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -31,10 +32,12 @@ final class MapRenderer {
 
     private final CityMap map;
     private final Map<Integer, Color> lineColors;
+    private final ServiceArea serviceArea;
 
-    MapRenderer(CityMap map, Map<Integer, Color> lineColors) {
+    MapRenderer(CityMap map, Map<Integer, Color> lineColors, ServiceArea serviceArea) {
         this.map = map;
         this.lineColors = lineColors;
+        this.serviceArea = serviceArea;
     }
 
     BufferedImage render(int width, int height, AffineTransform view) {
@@ -75,8 +78,11 @@ final class MapRenderer {
         }
     }
 
-    // TODO Q10 (★★, bonus) : colorer la zone à K tronçons ou moins d'un arrêt, trouvée par un BFS — voir docs/QUESTIONS.md
-    /** Anneau creux : arrêt de correspondance. Point blanc : arrêt. Point gris : simple intersection. */
+    // FAIT Q10 (★★, bonus) : colorer la zone à K tronçons ou moins d'un arrêt, trouvée par un BFS — voir docs/QUESTIONS.md
+    /**
+     * Anneau creux : arrêt de correspondance. Point blanc : arrêt. Point gris : simple intersection.
+     * Point bleu : simple intersection dans la zone desservie (Q10).
+     */
     private void drawStops(Graphics2D g) {
         for (int id : map.intersectionIds()) {
             Node n = map.node(id);
@@ -85,6 +91,8 @@ final class MapRenderer {
                 fillCircle(g, n, 5, Palette.BACKGROUND);
             } else if (map.isStop(id)) {
                 fillCircle(g, n, 6, Palette.STOP);
+            } else if (serviceArea.intersections().contains(id)) {
+                fillCircle(g, n, 5, Palette.SERVICE_AREA);
             } else {
                 fillCircle(g, n, 5, Palette.INTERSECTION);
             }

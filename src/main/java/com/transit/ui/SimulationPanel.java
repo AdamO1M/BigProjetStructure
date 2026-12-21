@@ -50,7 +50,7 @@ public class SimulationPanel extends JPanel {
         this.map = map;
         this.snapshots = snapshots;
         this.lineColors = Palette.lineColors(map);
-        this.mapRenderer = new MapRenderer(map, lineColors);
+        this.mapRenderer = new MapRenderer(map, lineColors, snapshots.get().stats().serviceArea());
         this.vehicles = new VehicleRenderer(lineColors);
         setPreferredSize(new Dimension(map.width() / 2, map.height() / 2));
         setBackground(Palette.BACKGROUND);
