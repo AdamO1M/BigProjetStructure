@@ -4,6 +4,11 @@ Question : les files se stabilisent-elles ? Où se forment-elles : aux correspon
 Sur ma capture à 16:00, les plus grosses files sont aux croisements de plusieurs lignes (6, 4 et 3 clients), alors que les arrêts isolés ont presque tous 1 client : les correspondances concentrent les clients de plusieurs lignes à la fois, et chacun attend un bus de 5 places.
 Un seul instant ne dit pas si elles se stabilisent : pour le savoir, il faut relever « En attente » à 12:00, 14:00 et 16:00 et voir si le nombre monte ou se stabilise.
 
+| `defaut` | Ville resserrée : bus de 5 places, 7 lignes, 5 Uber (référence) |
+| `sans-uber` | Aucun Uber, aucun client hors réseau |
+| `correspondances-cheres` | Correspondance estimée à 30 min au lieu de 5 |
+
+
 Limites du modèle
 
 1. Le mode (bus ou Uber) est imposé par l'endroit où le client part et arrive.**
